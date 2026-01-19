@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>CodeClash - 1v1 Battle</title>
+    <title>CodeClash V2.0 - Duel Mode</title>
     <style>
         body { font-family: 'Courier New', monospace; background: #1e1e1e; color: #0f0; padding: 20px; }
-        .container { max-width: 800px; margin: 0 auto; }
-        .hidden { display: none; }
+        .container { max-width: 900px; margin: 0 auto; }
+        .hidden { display: none !important; }
         
         /* Auth Screen */
         .box { border: 2px solid #0f0; padding: 20px; margin-bottom: 20px; }
-        input { background: #333; color: #fff; border: 1px solid #0f0; padding: 10px; width: 200px; }
+        input, select { background: #333; color: #fff; border: 1px solid #0f0; padding: 10px; width: 200px; }
         button { background: #0f0; color: #000; padding: 10px 20px; border: none; cursor: pointer; font-weight: bold; }
         button:hover { background: #fff; }
 
@@ -21,10 +21,23 @@
         .fill { height: 100%; background: #0f0; width: 0%; transition: width 0.5s; }
         .opponent-fill { background: #f00; }
 
+        /* --- BLITZ MODE UI --- */
         .question-box { border: 2px solid #fff; padding: 20px; min-height: 200px; }
         .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
         .option-btn { background: #333; color: #fff; padding: 15px; text-align: left; border: 1px solid #555; }
         .option-btn:hover { background: #444; }
+
+        /* --- DUEL MODE UI (NEW) --- */
+        #coding-ui { border: 2px solid #00f; padding: 20px; } /* Blue border for Coding */
+        #problem-desc { background: #222; padding: 15px; margin-bottom: 15px; border-left: 4px solid #00f; white-space: pre-wrap; }
+        #code-editor { 
+            width: 100%; height: 300px; 
+            background: #111; color: #eee; 
+            font-family: 'Consolas', monospace; font-size: 14px; 
+            border: 1px solid #555; padding: 10px; 
+            box-sizing: border-box; /* Fix padding width issue */
+        }
+        #feedback-area { margin-top: 10px; padding: 10px; border: 1px dashed #555; color: #ff0; }
         
         #timer { font-size: 24px; color: #ff0; font-weight: bold; text-align: center; margin: 10px 0; }
         #status-log { color: #888; font-size: 12px; margin-top: 20px; height: 100px; overflow-y: scroll; border-top: 1px solid #333; }
@@ -33,30 +46,32 @@
 <body>
 
 <div class="container">
-    <h1>> CODE_CLASH_V1</h1>
+    <h1>> CODE_CLASH_V2.0</h1>
 
     <div id="login-screen" class="box">
         <h3 id="auth-title">__LOGIN__</h3>
-        
         <input type="text" id="username" placeholder="Username">
         <input type="password" id="password" placeholder="Password">
-        
         <input type="email" id="email" placeholder="Email (e.g. user@gmail.com)" class="hidden" style="margin-top:5px;">
-        
         <br><br>
-        
         <button id="auth-action-btn" onclick="handleAuth()">LOGIN</button>
-        
         <p style="font-size: 12px; margin-top: 10px; cursor: pointer; color: #888;" onclick="toggleAuthMode()">
             <u id="auth-toggle-text">Need an account? Register here.</u>
         </p>
-
         <p id="auth-msg" style="color: red; margin-top: 10px;"></p>
     </div>
 
     <div id="lobby-screen" class="box hidden">
         <h3>__LOBBY__</h3>
         <p>Welcome, <span id="display-user"></span></p>
+        
+        <label>Select Mode:</label>
+        <select id="game-mode" style="margin-bottom: 10px;">
+            <option value="blitz">⚡ BLITZ (Rapid MCQs)</option>
+            <option value="duel">⚔️ DUEL (Coding Battle)</option>
+        </select>
+        <br>
+        
         <button id="match-btn" onclick="toggleMatchmaking()">FIND MATCH</button>
         <p id="lobby-status">System: Idle</p>
     </div>
@@ -77,7 +92,7 @@
 
         <div id="timer">15</div>
 
-        <div class="question-box">
+        <div id="quiz-ui" class="question-box hidden">
             <h3 id="q-text">Loading...</h3>
             <div class="options">
                 <button class="option-btn" onclick="submitAnswer('A')" id="btn-A">A</button>
@@ -86,7 +101,23 @@
                 <button class="option-btn" onclick="submitAnswer('D')" id="btn-D">D</button>
             </div>
         </div>
+
+        <div id="coding-ui" class="hidden">
+            <h3 id="problem-title">Problem Title</h3>
+            <div id="problem-desc">Description goes here...</div>
+            
+            <textarea id="code-editor" spellcheck="false"># Write your code here...</textarea>
+            
+            <div style="margin-top: 10px; display: flex; justify-content: space-between;">
+                <button onclick="submitCode()">RUN & SUBMIT</button>
+                <span id="run-status" style="color: #aaa; padding-top: 5px;">Ready</span>
+            </div>
+            
+            <div id="feedback-area" class="hidden"></div>
+        </div>
+
     </div>
+
     <div id="result-screen" class="box hidden" style="text-align: center;">
         <h2 id="result-title">GAME OVER</h2>
         <h1 id="result-score" style="font-size: 48px; margin: 10px 0;">0</h1>
@@ -94,18 +125,13 @@
         <br>
         <button onclick="returnToLobby()">RETURN TO LOBBY</button>
     </div>
+
     <div id="status-log"></div>
 </div>
 
 <script>
     const API_URL = "http://127.0.0.1:8000";
     const WS_URL = "ws://127.0.0.1:8000/ws/matchmaking";
-    // Update this to your ACTUAL Render URL
-    // const SERVER_URL = "https://codeclash-70rt.onrender.com"; 
-    
-    // const API_URL = SERVER_URL;
-    // // Notice the 'wss' (Secure WebSocket) replacement
-    // const WS_URL = SERVER_URL.replace("https", "wss") + "/ws/matchmaking";
     
     let token = null;
     let currentUser = null;
@@ -115,213 +141,275 @@
     let myScore = 0;
     let oppScore = 0;
     let timerInterval = null;
+    
+    // Track current mode
+    let currentMode = "blitz"; 
 
     function log(msg) {
         const div = document.getElementById('status-log');
         div.innerHTML = `> ${msg}<br>` + div.innerHTML;
     }
 
+    // --- AUTH LOGIC (Unchanged) ---
     let isRegisterMode = false;
-
     function toggleAuthMode() {
-    isRegisterMode = !isRegisterMode;
-    const title = document.getElementById('auth-title');
-    const btn = document.getElementById('auth-action-btn');
-    const toggleText = document.getElementById('auth-toggle-text');
-    const emailInput = document.getElementById('email');
-
-    if (isRegisterMode) {
-        title.innerText = "__REGISTER__";
-        btn.innerText = "CREATE ACCOUNT";
-        toggleText.innerText = "Have an account? Login here.";
-        emailInput.classList.remove('hidden'); // Show Email
-    } else {
-        title.innerText = "__LOGIN__";
-        btn.innerText = "LOGIN";
-        toggleText.innerText = "Need an account? Register here.";
-        emailInput.classList.add('hidden'); // Hide Email
+        isRegisterMode = !isRegisterMode;
+        document.getElementById('auth-title').innerText = isRegisterMode ? "__REGISTER__" : "__LOGIN__";
+        document.getElementById('auth-action-btn').innerText = isRegisterMode ? "CREATE ACCOUNT" : "LOGIN";
+        document.getElementById('auth-toggle-text').innerText = isRegisterMode ? "Have an account? Login here." : "Need an account? Register here.";
+        const emailInput = document.getElementById('email');
+        if(isRegisterMode) emailInput.classList.remove('hidden');
+        else emailInput.classList.add('hidden');
     }
-}
 
     async function handleAuth() {
-    const u = document.getElementById('username').value;
-    const p = document.getElementById('password').value;
-    const e = document.getElementById('email').value;
-    const msg = document.getElementById('auth-msg');
+        const u = document.getElementById('username').value;
+        const p = document.getElementById('password').value;
+        const e = document.getElementById('email').value;
+        const msg = document.getElementById('auth-msg');
 
-    if(!u || !p) {
-        msg.innerText = "Username and Password required.";
-        return;
-    }
+        if(!u || !p) { msg.innerText = "Username and Password required."; return; }
 
-    if (isRegisterMode) {
-        // --- REGISTER LOGIC ---
-        if(!e) {
-            msg.innerText = "Email is required for registration.";
-            return;
-        }
-        
         try {
-            const res = await fetch(`${API_URL}/register`, {
+            const endpoint = isRegisterMode ? '/register' : '/login';
+            const payload = isRegisterMode ? {username: u, email: e, password: p} : {username: u, password: p};
+            
+            const res = await fetch(`${API_URL}${endpoint}`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                // FIX: Sending the REAL email now
-                body: JSON.stringify({username: u, email: e, password: p})
+                body: JSON.stringify(payload)
             });
-            
+
             if(res.ok) {
-                alert("Account Created! Please Login.");
-                toggleAuthMode(); // Switch back to login view
+                if(isRegisterMode) {
+                    alert("Account Created! Please Login.");
+                    toggleAuthMode();
+                } else {
+                    const data = await res.json();
+                    token = data.access_token;
+                    currentUser = u;
+                    document.getElementById('login-screen').classList.add('hidden');
+                    document.getElementById('lobby-screen').classList.remove('hidden');
+                    document.getElementById('display-user').innerText = u;
+                }
             } else {
                 const err = await res.json();
-                msg.innerText = "Error: " + (err.detail || "Registration failed");
-            }
-        } catch(err) { console.error(err); msg.innerText = "Server Error"; }
-
-    } else {
-        // --- LOGIN LOGIC ---
-        try {
-            const res = await fetch(`${API_URL}/login`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({username: u, password: p})
-            });
-            
-            if(res.ok) {
-                const data = await res.json();
-                token = data.access_token;
-                currentUser = u;
-                document.getElementById('login-screen').classList.add('hidden');
-                document.getElementById('lobby-screen').classList.remove('hidden');
-                document.getElementById('display-user').innerText = u;
-            } else {
-                msg.innerText = "Invalid Credentials";
+                msg.innerText = "Error: " + (err.detail || "Failed");
             }
         } catch(err) { console.error(err); msg.innerText = "Server Error"; }
     }
-}
 
-    let isSearching = false; // Track state
+    // --- MATCHMAKING LOGIC ---
+    let isSearching = false;
 
     function toggleMatchmaking() {
-    const btn = document.getElementById('match-btn');
-    const status = document.getElementById('lobby-status');
+        const btn = document.getElementById('match-btn');
+        const status = document.getElementById('lobby-status');
+        const modeSelect = document.getElementById('game-mode');
 
-    if (!isSearching) {
-        // --- START SEARCH ---
-        status.innerText = "Connecting to Neural Network...";
-        btn.innerText = "CANCEL SEARCH";
-        btn.style.background = "#f00"; // Red color
-        btn.style.color = "#fff";
-        isSearching = true;
+        if (!isSearching) {
+            // START SEARCH
+            currentMode = modeSelect.value; // Get selected mode
+            status.innerText = `Searching for ${currentMode.toUpperCase()} match...`;
+            btn.innerText = "CANCEL SEARCH";
+            btn.style.background = "#f00";
+            btn.style.color = "#fff";
+            isSearching = true;
 
-        // Connect WebSocket
-        socket = new WebSocket(`${WS_URL}/${currentUser}`);
-        
-        socket.onmessage = function(event) {
-            const data = JSON.parse(event.data);
-            log("RX: " + data.type);
+            // Connect WebSocket with MODE parameter
+            socket = new WebSocket(`${WS_URL}/${currentUser}?mode=${currentMode}`);
             
-            if(data.type === "GAME_START") {
-                startGame(data);
-            } else if (data.type === "ANSWER_RESULT") {
-                handleResult(data);
-            } else if (data.type === "OPPONENT_UPDATE") {
-                handleOpponentUpdate(data);
-            } else if (data.msg) {
-                status.innerText = data.msg;
+            socket.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                log("RX: " + data.type);
+                
+                if(data.type === "GAME_START") {
+                    startGame(data);
+                } else if (data.type === "ANSWER_RESULT") {
+                    handleResult(data); // Blitz Result
+                } else if (data.type === "CODE_RESULT") {
+                    handleCodeResult(data); // Duel Result
+                } else if (data.type === "CODE_STATUS") {
+                    document.getElementById('run-status').innerText = data.msg;
+                } else if (data.type === "OPPONENT_UPDATE") {
+                    handleOpponentUpdate(data);
+                } else if (data.msg) {
+                    status.innerText = data.msg;
+                }
+            };
+
+            socket.onclose = function() { resetLobbyUI(); };
+
+        } else {
+            // CANCEL SEARCH
+            if(socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "CANCEL_SEARCH" }));
+                socket.close();
             }
-        };
-
-        socket.onclose = function() {
-            // Reset UI if connection dies
             resetLobbyUI();
-        };
-
-    } else {
-        // --- CANCEL SEARCH ---
-        if(socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: "CANCEL_SEARCH" }));
-            socket.close(); // Cut the connection
+            status.innerText = "Search Canceled.";
         }
-        resetLobbyUI();
-        status.innerText = "Search Canceled by User.";
     }
-}
 
     function resetLobbyUI() {
-    const btn = document.getElementById('match-btn');
-    btn.innerText = "FIND MATCH";
-    btn.style.background = "#0f0"; // Back to Green
-    btn.style.color = "#000";
-    isSearching = false;
-}
+        const btn = document.getElementById('match-btn');
+        btn.innerText = "FIND MATCH";
+        btn.style.background = "#0f0";
+        btn.style.color = "#000";
+        isSearching = false;
+    }
 
-function startGame(data) {
+    function startGame(data) {
         gameData = data;
-        
-        // --- UX FIX: Set Names ---
+        currentMode = data.mode || "blitz"; // Backend confirms mode
+
+        // UI Reset
         document.getElementById('my-name').innerText = currentUser + " (YOU)";
         document.getElementById('opp-name').innerText = data.opponent;
-        
-        // Reset Scores UI
-        myScore = 0;
-        oppScore = 0;
-        document.getElementById('my-score').innerText = "0";
-        document.getElementById('opp-score').innerText = "0";
-        document.getElementById('my-score-fill').style.width = "0%";
-        document.getElementById('opp-score-fill').style.width = "0%";
+        myScore = 0; oppScore = 0;
+        updateScoreUI();
 
         // Switch Screens
         document.getElementById('lobby-screen').classList.add('hidden');
-        document.getElementById('result-screen').classList.add('hidden'); // Ensure result is hidden
+        document.getElementById('result-screen').classList.add('hidden');
         document.getElementById('game-screen').classList.remove('hidden');
         
-        loadQuestion(0);
+        // Show Correct UI based on Mode
+        if (currentMode === "duel") {
+            document.getElementById('quiz-ui').classList.add('hidden');
+            document.getElementById('coding-ui').classList.remove('hidden');
+            loadCodingQuestion(0);
+        } else {
+            document.getElementById('coding-ui').classList.add('hidden');
+            document.getElementById('quiz-ui').classList.remove('hidden');
+            loadQuizQuestion(0);
+        }
     }
 
-    function loadQuestion(index) {
-        // --- UX FIX: Smooth Game Over ---
-        if(index >= gameData.questions.length) {
-            log("Game Finished. Sending signal...");
-            
-            if (socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({
-                    type: "FINISH_GAME",
-                    game_id: gameData.game_id
-                }));
-                // We don't close socket immediately, we wait for ACK or just close now.
-                // For v1.1, let's close it here to be safe and show results.
-                socket.close();
-            }
-            
-            showResults();
-            return;
-        }
+    // --- BLITZ MODE (QUIZ) ---
+    function loadQuizQuestion(index) {
+        if(checkGameOver(index)) return;
 
         currentQIndex = index;
         const q = gameData.questions[index];
-        // ... (Rest of the function remains the same: Setting text, buttons, timer) ...
-        document.getElementById('q-text').innerText = q.question;
-        // ... (Keep your existing button logic here) ...
-        const setupBtn = (key, text) => {
-            const btn = document.getElementById('btn-' + key);
-            if (!text || text.trim() === "") {
-                btn.style.display = "none";
-            } else {
-                btn.style.display = "block";
-                btn.innerText = key + ": " + text;
-                btn.style.background = "#333";
-                btn.disabled = false;
-            }
-        };
-        setupBtn('A', q.options.A);
-        setupBtn('B', q.options.B);
-        setupBtn('C', q.options.C);
-        setupBtn('D', q.options.D);
+        
+        document.getElementById('q-text').innerText = q.title; // Changed from q.question to q.title per schema
+        
+        ['A','B','C','D'].forEach(k => {
+            const btn = document.getElementById('btn-' + k);
+            const optKey = 'option_' + k.toLowerCase(); // option_a
+            btn.innerText = k + ": " + q[optKey];
+            btn.style.background = "#333";
+            btn.disabled = false;
+        });
 
-        // Reset Timer logic (Keep your existing timer code)
-        let timeLeft = 15;
+        startTimer(15, () => loadQuizQuestion(currentQIndex + 1));
+    }
+
+    function submitAnswer(ans) {
+        // Visuals
+        document.getElementById('btn-'+ans).style.background = "#555";
+        ['A','B','C','D'].forEach(k => document.getElementById('btn-'+k).disabled = true);
+        
+        socket.send(JSON.stringify({
+            type: "SUBMIT_ANSWER",
+            game_id: gameData.game_id,
+            q_id: gameData.questions[currentQIndex].id,
+            answer: ans,
+            opponent: gameData.opponent
+        }));
+    }
+
+    function handleResult(data) {
+        // Highlight logic
+        const correctBtnId = 'btn-' + data.correct_option; 
+        if(data.correct) {
+            log("CORRECT! +10 Points");
+            myScore = data.score;
+            updateScoreUI();
+        } else {
+            log("WRONG! Correct was " + data.correct_option);
+            document.getElementById(correctBtnId).style.background = "#0f0"; // Show answer
+        }
+        setTimeout(() => loadQuizQuestion(currentQIndex + 1), 1500);
+    }
+
+    // --- DUEL MODE (CODING) ---
+    function loadCodingQuestion(index) {
+        if(checkGameOver(index)) return;
+
+        currentQIndex = index;
+        const q = gameData.questions[index];
+
+        document.getElementById('problem-title').innerText = "Problem " + (index+1) + ": " + q.title;
+        document.getElementById('problem-desc').innerText = q.problem_statement;
+        
+        // Load starter code into textarea
+        const editor = document.getElementById('code-editor');
+        editor.value = q.function_signature;
+        
+        // Clear previous feedback
+        document.getElementById('feedback-area').classList.add('hidden');
+        document.getElementById('feedback-area').innerText = "";
+        document.getElementById('run-status').innerText = "Ready";
+
+        // Longer timer for coding (e.g. 5 minutes or custom)
+        startTimer(300, () => loadCodingQuestion(currentQIndex + 1)); 
+    }
+
+    function submitCode() {
+        const code = document.getElementById('code-editor').value;
+        const q_id = gameData.questions[currentQIndex].id;
+
+        document.getElementById('run-status').innerText = "Running on Piston...";
+        log("Sending code to server...");
+
+        socket.send(JSON.stringify({
+            type: "SUBMIT_CODE",
+            game_id: gameData.game_id,
+            q_id: q_id,
+            code: code,
+            opponent: gameData.opponent
+        }));
+    }
+
+    function handleCodeResult(data) {
+        const feedbackDiv = document.getElementById('feedback-area');
+        feedbackDiv.classList.remove('hidden');
+        
+        document.getElementById('run-status').innerText = "Result Received";
+
+        if (data.passed === data.total && data.total > 0) {
+            feedbackDiv.style.border = "1px solid #0f0";
+            feedbackDiv.innerHTML = `<span style="color:#0f0">PASSED! (${data.passed}/${data.total})</span>`;
+            
+            myScore = data.score;
+            updateScoreUI();
+            
+            // Wait 2 seconds then move to next problem
+            setTimeout(() => loadCodingQuestion(currentQIndex + 1), 2000);
+        } else {
+            feedbackDiv.style.border = "1px solid #f00";
+            feedbackDiv.innerHTML = `<span style="color:#f00">FAILED (${data.passed}/${data.total})</span><br><br>${data.feedback}`;
+        }
+    }
+
+    // --- SHARED UTILS ---
+    function updateScoreUI() {
+        document.getElementById('my-score').innerText = myScore;
+        document.getElementById('my-score-fill').style.width = Math.min(myScore, 100) + "%";
+        document.getElementById('opp-score').innerText = oppScore;
+        document.getElementById('opp-score-fill').style.width = Math.min(oppScore, 100) + "%";
+    }
+
+    function handleOpponentUpdate(data) {
+        log("Opponent Scored!");
+        oppScore = data.opponent_score;
+        updateScoreUI();
+    }
+
+    function startTimer(seconds, onComplete) {
+        let timeLeft = seconds;
         document.getElementById('timer').innerText = timeLeft;
         clearInterval(timerInterval);
         timerInterval = setInterval(() => {
@@ -329,76 +417,29 @@ function startGame(data) {
             document.getElementById('timer').innerText = timeLeft;
             if(timeLeft <= 0) {
                 clearInterval(timerInterval);
-                loadQuestion(currentQIndex + 1);
+                onComplete();
             }
         }, 1000);
     }
 
-    function submitAnswer(ans) {
-        // Visual Feedback
-        document.getElementById('btn-'+ans).style.background = "#555";
-        
-        // Disable all buttons to prevent double click
-        ['A','B','C','D'].forEach(k => document.getElementById('btn-'+k).disabled = true);
-        
-        const payload = {
-            type: "SUBMIT_ANSWER",
-            game_id: gameData.game_id,
-            q_id: gameData.questions[currentQIndex].id,
-            answer: ans,
-            opponent: gameData.opponent // AUTOMATICALLY FIXES YOUR BUG
-        };
-        socket.send(JSON.stringify(payload));
-    }
-
-    function handleResult(data) {
-        // 1. Identify which button the USER clicked (we need to track this)
-        // Since we disabled buttons in submitAnswer, we can find the one with style background #555
-        let clickedBtnId = null;
-        ['A','B','C','D'].forEach(k => {
-            const btn = document.getElementById('btn-'+k);
-            if(btn.style.background === "rgb(85, 85, 85)" || btn.style.background === "#555") {
-                clickedBtnId = 'btn-'+k;
+    function checkGameOver(index) {
+        if(index >= gameData.questions.length) {
+            log("Game Finished.");
+            if (socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "FINISH_GAME", game_id: gameData.game_id }));
+                socket.close();
             }
-        });
-
-        // 2. Logic for Colors
-        const correctBtnId = 'btn-' + data.correct_option; // e.g., btn-B
-
-        if(data.correct) {
-            log("CORRECT! +10 Points");
-            // Turn clicked button GREEN
-            if(clickedBtnId) document.getElementById(clickedBtnId).style.background = "#0f0"; // Green
-            
-            // Update Score
-            myScore = data.score;
-            document.getElementById('my-score').innerText = myScore;
-            document.getElementById('my-score-fill').style.width = Math.min(myScore, 100) + "%";
-        } else {
-            log("WRONG! Correct was " + data.correct_option);
-            // Turn clicked button RED
-            if(clickedBtnId) document.getElementById(clickedBtnId).style.background = "#f00"; // Red
-            // Turn actual correct button GREEN (to show them the right answer)
-            document.getElementById(correctBtnId).style.background = "#0f0"; 
+            showResults();
+            return true;
         }
-
-        // 3. Wait 1.5s (slightly longer) then next question
-        setTimeout(() => loadQuestion(currentQIndex + 1), 1500);
+        return false;
     }
 
-    function handleOpponentUpdate(data) {
-        log("Opponent Scored!");
-        oppScore = data.opponent_score;
-        document.getElementById('opp-score').innerText = oppScore;
-        document.getElementById('opp-score-fill').style.width = Math.min(oppScore, 100) + "%";
-    }
     function showResults() {
         document.getElementById('game-screen').classList.add('hidden');
         document.getElementById('result-screen').classList.remove('hidden');
-        
         document.getElementById('result-score').innerText = myScore;
         
-        // Simple Win/Loss Logic (Visual only)
         const title = document.getElementById('result-title');
         if(myScore > oppScore) {
             title.innerText = "VICTORY";
@@ -415,7 +456,7 @@ function startGame(data) {
     function returnToLobby() {
         document.getElementById('result-screen').classList.add('hidden');
         document.getElementById('lobby-screen').classList.remove('hidden');
-        resetLobbyUI(); // Reset button to green
+        resetLobbyUI();
         document.getElementById('lobby-status').innerText = "Ready for next battle.";
     }
 </script>

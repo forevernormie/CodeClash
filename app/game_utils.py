@@ -61,7 +61,7 @@ async def save_match(game_id: str, scores: dict):
         user_map = {u.username: u for u in users}
         
         if len(user_map) < 2:
-            print("❌ Error: Could not find players in DB")
+            print("Error: Could not find players in DB")
             return
 
         p1_obj = user_map[p1_name]
@@ -88,4 +88,4 @@ async def save_match(game_id: str, scores: dict):
         )
         session.add(match)
         await session.commit()
-        print(f"✅ Match Saved: {p1_name} ({s1}) vs {p2_name} ({s2})")
+        print(f"Match Saved: {p1_name} ({s1}) vs {p2_name} ({s2})")
