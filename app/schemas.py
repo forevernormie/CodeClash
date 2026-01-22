@@ -16,11 +16,10 @@ class UserLogin(BaseModel):
     password: str
 
 # --- RESPONSE SCHEMAS ---
-
 class UserResponse(UserBase):
     id: int
     rating: int          # Blitz Mode Rating
-    coding_rating: int   # Duel Mode Rating (NEW)
+    coding_rating: int   # Duel Mode Rating
     created_at: datetime
     is_active: bool
 
@@ -30,18 +29,18 @@ class UserResponse(UserBase):
 # --- BLITZ MODE (QUIZ) ---
 class QuestionResponse(BaseModel):
     id: int
-    title: str
+    title: str          # This is your Question Text
     option_a: str
     option_b: str
     option_c: str
     option_d: str
-    category: str
+    correct_option: str
+    category: Optional[str] = None # Optional to prevent validation errors
 
     class Config:
         from_attributes = True
 
 # --- DUEL MODE (CODING) ---
-# This is what the Frontend receives to display the problem
 class CodingQuestionResponse(BaseModel):
     id: int
     title: str
@@ -56,15 +55,18 @@ class CodingQuestionResponse(BaseModel):
     class Config:
         from_attributes = True
 
-# This is what the Frontend sends when a user clicks "Submit Code"
+# --- UPDATED SUBMISSION SCHEMA ---
 class CodeSubmission(BaseModel):
     game_id: str
-    code: str         # The Python code written by the user
-    language: str = "python"
+    code: str         # The code written by the user
+    language: str = "python" # python, cpp, javascript, java
+    action: str = "run"      # "run" (Test 2 cases) or "submit" (Test all + Score)
+    q_id: int                # We need this to look up test cases
 
-# This is the result we send back after running code on Piston
 class SubmissionResult(BaseModel):
-    passed: bool
-    score_update: int
-    message: str       # e.g., "Test Case 1 Passed" or "Syntax Error..."
+    passed: int       # Number of tests passed
+    total: int        # Total tests run
+    score_update: int # Points earned (0 if action is 'run')
     execution_time: float
+    message: str      # Detailed logs/feedback
+    is_correct: bool  # True if ALL tests passed
