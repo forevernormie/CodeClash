@@ -101,7 +101,9 @@ function App() {
     if (socketRef.current) return;
 
     console.log("[WS] Connecting...");
-    const ws = new WebSocket(`ws://127.0.0.1:8000/ws/matchmaking/${user}?mode=${mode}`);
+    // For local development: ws://127.0.0.1:8000
+    // For production: wss://codeclash-70rt.onrender.com
+    const ws = new WebSocket(`wss://codeclash-70rt.onrender.com/ws/matchmaking/${user}?mode=${mode}`);
     socketRef.current = ws; 
 
     ws.onmessage = (event) => {
@@ -225,7 +227,7 @@ function App() {
 
   return (
     <div className="container">
-      <h2>&gt; CODE_CLASH_V2.1</h2>
+      <h2>&gt; CODECLASH</h2>
 
       {gameState === "AUTH" && <Auth onLogin={handleLogin} />}
       

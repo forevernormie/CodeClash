@@ -15,8 +15,10 @@ export default function Auth({ onLogin }) {
       ? { username, password, email } 
       : { username, password };
 
+    // For local development: http://127.0.0.1:8000      
+    // For production: https://codeclash-70rt.onrender.com
     try {
-      const res = await fetch(`http://127.0.0.1:8000${endpoint}`, {
+      const res = await fetch(`https://codeclash-70rt.onrender.com${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
