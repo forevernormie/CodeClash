@@ -1,0 +1,15 @@
+/* src/App.css */
+body { font-family: 'Courier New', monospace; background: #0d0d0d; color: #0f0; margin: 0; padding: 20px; }
+.container { max-width: 1100px; margin: 0 auto; text-align: center; }
+.box { border: 1px solid #333; background: #111; padding: 20px; margin: 20px auto; max-width: 500px; box-shadow: 0 0 10px rgba(0,255,0,0.1); }
+.hidden { display: none; }
+
+/* Inputs & Buttons */
+input, select { background: #222; color: #fff; border: 1px solid #444; padding: 10px; width: 90%; margin-bottom: 10px; outline: none; }
+input:focus { border-color: #0f0; }
+
+button { background: #0f0; color: #000; padding: 10px 20px; border: none; cursor: pointer; font-weight: bold; margin-top: 10px; transition: 0.2s; }
+button:hover { background: #fff; box-shadow: 0 0 10px #0f0; }
+button.secondary { background: #333; color: #fff; border: 1px solid #555; }
+.text-link { font-size: 12px; cursor: pointer; color: #666; margin-top: 15px; text-decoration: underline; }
+.error-msg { color: #f55; font-size: 12px; margin-top: 10px; }

@@ -9,6 +9,7 @@ import httpx
 import os
 import asyncio
 import time
+from typing import Dict, Set
 
 from . import models, schemas, auth, database, matchmaker, game_utils, game_state
 # NEW IMPORTS
@@ -16,6 +17,10 @@ from .data_normalizer import normalize_to_stream
 
 # --- CONFIG ---
 PISTON_API_URL = os.getenv("PISTON_API_URL", "https://emkc.org/api/v2/piston/execute")
+
+# --- GLOBAL STATE ---
+# Tracks wrong answers: { "gameID_questionID": {"player1", "player2"} }
+WRONG_ANSWER_TRACKER: Dict[str, Set[str]] = {}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -36,7 +41,7 @@ app.add_middleware(
 # --- CONNECTION MANAGER ---
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: dict[str, WebSocket] = {}
+        self.active_connections: Dict[str, WebSocket] = {}
 
     async def connect(self, websocket: WebSocket, username: str):
         await websocket.accept()
@@ -55,6 +60,15 @@ class ConnectionManager:
         if username in self.active_connections:
             websocket = self.active_connections[username]
             await websocket.send_text(json.dumps(message))
+
+    async def broadcast_to_match(self, player1: str, player2: str, message: dict):
+        """Sends a payload to BOTH players in a match simultaneously."""
+        for p in [player1, player2]:
+            if p and p in self.active_connections:
+                try:
+                    await self.active_connections[p].send_text(json.dumps(message))
+                except:
+                    pass
 
 manager = ConnectionManager()
 
@@ -226,8 +240,9 @@ async def websocket_endpoint(websocket: WebSocket, username: str, mode: str = "b
             
             if mode == "duel":
                 questions = await get_random_coding_questions(limit=2)
-                payload["config"] = {"question_count": 2, "timer": 300} 
+                payload["config"] = {"question_count": 2, "timer": 900} 
             else:
+                # Use the SAFE utility to get JSON-serializable questions
                 questions = await game_utils.get_random_questions(limit=10)
                 payload["config"] = {"question_count": 10, "timer": 15}
 
@@ -251,8 +266,8 @@ async def websocket_endpoint(websocket: WebSocket, username: str, mode: str = "b
             if mtype == "SUBMIT_ANSWER":
                 q_id = msg.get("q_id")
                 ans = msg.get("answer")
-                # NEW: Get the time remaining sent by frontend
-                time_left = msg.get("time_left", 0) 
+                q_index = msg.get("q_index", 0) # Frontend must send this now
+                time_left = msg.get("time_left", 0)
 
                 async with database.SessionLocal() as session:
                     q_res = await session.execute(select(models.Question).where(models.Question.id == q_id))
@@ -261,8 +276,7 @@ async def websocket_endpoint(websocket: WebSocket, username: str, mode: str = "b
                 if q_obj:
                     is_correct = (q_obj.correct_option == ans)
                     
-                    # CALL THE NEW SCORING ENGINE
-                    # This calculates streaks, speed bonuses, and first-solver bonuses
+                    # 1. Calculate Score (Keep existing logic)
                     new_score, events = await game_state.process_quiz_score(
                         game_id=gid,
                         username=username,
@@ -271,22 +285,58 @@ async def websocket_endpoint(websocket: WebSocket, username: str, mode: str = "b
                         time_remaining=time_left
                     )
 
-                    # Send result to YOU (with events like "STREAK_3")
-                    await manager.send_personal_message({
-                        "type": "ANSWER_RESULT", 
-                        "correct": is_correct, 
-                        "score": new_score, 
-                        "correct_option": q_obj.correct_option,
-                        "events": events 
-                    }, username)
+                    # 2. CONCURRENCY & DEADLOCK LOGIC
+                    tracker_key = f"{gid}_{q_id}"
 
-                    # Notify OPPONENT (so they see your badges/score update)
-                    if opp:
-                        await manager.broadcast_to_user({
-                            "type": "OPPONENT_UPDATE", 
-                            "opponent_score": new_score,
-                            "events": events 
-                        }, opp)            # ==================================================
+                    if is_correct:
+                        # CASE A: SOMEONE WON
+                        # Clear any wrong answer tracking for this completed question
+                        if tracker_key in WRONG_ANSWER_TRACKER:
+                            del WRONG_ANSWER_TRACKER[tracker_key]
+
+                        print(f"User {username} won the round! Broadcasting update.")
+                        await manager.broadcast_to_match(username, opp, {
+                            "type": "ROUND_OVER",
+                            "winner": username,
+                            "new_score": new_score,
+                            "correct_option": q_obj.correct_option,
+                            "next_q_index": q_index + 1
+                        })
+                    else:
+                        # CASE B: WRONG ANSWER
+                        print(f"User {username} answered WRONG.")
+                        
+                        # Track this failure
+                        if tracker_key not in WRONG_ANSWER_TRACKER:
+                            WRONG_ANSWER_TRACKER[tracker_key] = set()
+                        WRONG_ANSWER_TRACKER[tracker_key].add(username)
+
+                        # CHECK: Did BOTH players fail?
+                        if len(WRONG_ANSWER_TRACKER[tracker_key]) >= 2:
+                            print(f"BOTH players failed Q{q_id}. Forcing next round.")
+                            
+                            # Clean up
+                            del WRONG_ANSWER_TRACKER[tracker_key]
+
+                            # Broadcast Round Over with NO WINNER (None)
+                            await manager.broadcast_to_match(username, opp, {
+                                "type": "ROUND_OVER",
+                                "winner": None,          # NULL WINNER tells frontend nobody won
+                                "new_score": new_score,
+                                "correct_option": q_obj.correct_option,
+                                "next_q_index": q_index + 1
+                            })
+                        else:
+                            # Only this player failed (so far).
+                            # Send personal failure message.
+                            await manager.send_personal_message({
+                                "type": "ANSWER_RESULT",
+                                "correct": False,
+                                "score": new_score,
+                                "correct_option": None, 
+                                "events": events
+                            }, username)
+
             # UPDATED: SUBMIT CODE LOGIC
             # ==================================================
             elif mtype == "SUBMIT_CODE":
@@ -337,9 +387,29 @@ async def websocket_endpoint(websocket: WebSocket, username: str, mode: str = "b
             elif mtype == "FINISH_GAME":
                 count = await game_state.mark_finished(gid, username)
                 if count >= 2:
+                    # 1. Get final scores from Redis
                     scores = await game_state.get_game_scores(gid)
+
+                    # 2. Persist match to DB
                     await game_utils.save_match(gid, scores)
+
+                    # 3. Parse player usernames from game_id
+                    try:
+                        _, p1_name, p2_name = gid.split("_")
+                    except ValueError:
+                        p1_name = p2_name = None
+
+                    # 4. Broadcast MATCH_OVER to both players (if we could parse names)
+                    if p1_name and p2_name:
+                        await manager.broadcast_to_match(p1_name, p2_name, {
+                            "type": "MATCH_OVER",
+                            "final_scores": scores
+                        })
+
+                    # 5. Cleanup game data in Redis
                     await game_state.clear_game_data(gid)
+
+                # Tell this specific client their FINISH_GAME was processed
                 await manager.send_personal_message({"type": "GAME_OVER_ACK"}, username)
 
             elif mtype == "CANCEL_SEARCH":
