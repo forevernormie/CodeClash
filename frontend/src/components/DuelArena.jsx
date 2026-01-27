@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import Editor from "@monaco-editor/react"; // <--- IMPORT MONACO
 
 // --- CUSTOM CF-STYLE BOILERPLATES ---
 const BOILERPLATES = {
@@ -55,15 +56,11 @@ export default function DuelArena({ question, onAction, consoleLogs, timeLeft })
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   };
 
-  // --- NEW: CLEAN UP TEXT ---
-  // Fixes the "\r\n" raw string issue
   const cleanText = (text) => {
     if (!text) return "";
     return text.replace(/\\r/g, '').replace(/\\n/g, '\n');
   };
 
-  // --- NEW: FORMAT TITLE ---
-  // Turns "longest-substring" -> "Longest Substring"
   const formatTitle = (slug) => {
     if (!slug) return "Problem";
     return slug.split('-')
@@ -111,7 +108,6 @@ export default function DuelArena({ question, onAction, consoleLogs, timeLeft })
                 </div>
             </div>
             
-            {/* Clean Problem Statement */}
             <p style={{lineHeight: '1.6', color: '#ccc', fontSize: '15px', whiteSpace: 'pre-wrap'}}>
                 {cleanText(question.problem_statement)}
             </p>
@@ -189,24 +185,26 @@ export default function DuelArena({ question, onAction, consoleLogs, timeLeft })
             </select>
         </div>
 
-        {/* Editor Area */}
-        <textarea
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            style={{
-                flex: 1,
-                backgroundColor: '#1e1e1e',
-                color: '#d4d4d4',
-                fontFamily: 'Consolas, "Courier New", monospace',
-                fontSize: '15px',
-                lineHeight: '1.5',
-                border: 'none',
-                padding: '20px',
-                resize: 'none',
-                outline: 'none'
-            }}
-            spellCheck="false"
-        />
+        {/* --- MONACO EDITOR REPLACEMENT --- */}
+        <div style={{flex: 1, overflow: 'hidden'}}>
+            <Editor
+                height="100%"
+                language={language} // maps 'python', 'cpp', 'java' directly
+                theme="vs-dark"
+                value={code}
+                onChange={(value) => setCode(value || "")}
+                loading={<div style={{padding: '20px', color: '#888'}}>Loading Editor...</div>}
+                options={{
+                    minimap: { enabled: false }, // Saves space
+                    fontSize: 14,
+                    lineNumbers: 'on',
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true, // Crucial for resizing
+                    contextmenu: true,
+                    fontFamily: 'Consolas, "Courier New", monospace',
+                }}
+            />
+        </div>
 
         {/* Bottom Actions Bar */}
         <div style={{
